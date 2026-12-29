@@ -1,0 +1,1228 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Beluga Talk — 실시간 채팅 & 음성 채팅</title>
+
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Pretendard', '-apple-system', 'BlinkMacSystemFont', 'Apple SD Gothic Neo', 'Noto Sans KR', 'sans-serif'],
+          },
+          colors: {
+            paper: '#F7FAFE',
+            rail: '#E6EFF8',
+            sidebar: '#EFF5FB',
+            surface: '#FFFFFF',
+            line: '#DCE7F3',
+            ink: '#0F2B4E',
+            muted: '#647991',
+            dusty: '#5EA3DF',
+            dustyHover: '#4A8EC9',
+            online: '#4CB782',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    html, body { height: 100%; margin: 0; padding: 0; background: #F7FAFE; color: #0F2B4E; overflow: hidden; }
+    .calm-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+    .calm-scroll::-webkit-scrollbar-track { background: transparent; }
+    .calm-scroll::-webkit-scrollbar-thumb { background: #C7DDF0; border-radius: 9999px; }
+    .soft-shadow { box-shadow: 0 2px 10px rgba(15, 43, 78, 0.05); }
+    .ring-wrap { padding: 2.5px; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    textarea:focus, input:focus { outline: none; }
+  </style>
+</head>
+<body class="font-sans antialiased">
+
+  <!-- 원격 음성 오디오 컨테이너 -->
+  <div id="remoteAudioContainer" class="hidden"></div>
+
+  <!-- 로그인 / 계정 만들기 화면 -->
+  <div id="authScreen" class="fixed inset-0 z-50 bg-paper flex items-center justify-center p-4">
+    <div class="w-full max-w-[400px] bg-surface border border-line rounded-3xl soft-shadow p-6 space-y-5">
+      <div class="flex items-center gap-3">
+        <div class="w-12 h-12 rounded-2xl bg-[#EDF5FD] border border-line flex items-center justify-center shrink-0">
+          <svg class="w-8 h-8" viewBox="0 0 100 100" fill="none">
+            <path d="M26 12H53C67 12 74 20 74 31C74 38 71 44 64 47C73 50 79 57 79 67C79 80 69 87 52 87H34C29 87 26 85 24 81C19 85 13 87 8 88C11 79 16 74 22 70C24 62 29 55 34 51V12H26Z" fill="#5EA3DF" />
+            <path d="M22 62C22 44 33 27 50 27C60 27 65 32 67 38C69 39 70 40.5 69 42C68 43.5 64 44.5 59 44.5C50 44.5 45 48 44 53C43 56 44 57 46 57H50C57 57 62 61 62 66.5C62 72 57 75.5 50 75.5H36C31 75.5 28 73 28 69C28 65 31 62 35 61C29 61 24 62 22 62Z" fill="#FFFFFF" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-[20px] font-bold tracking-tight text-ink">Beluga <span class="text-dusty font-medium">Talk</span></h1>
+          <p class="text-[12px] text-muted">벨루가 감성의 실시간 채팅 · 음성 채팅</p>
+        </div>
+      </div>
+
+      <div class="inline-flex w-full p-1 rounded-xl bg-[#EEF4FA] border border-line">
+        <button id="authTabSignup" type="button" class="flex-1 py-1.5 rounded-lg text-[13px] font-medium bg-surface text-ink soft-shadow cursor-pointer">계정 만들기</button>
+        <button id="authTabLogin" type="button" class="flex-1 py-1.5 rounded-lg text-[13px] text-muted cursor-pointer">로그인</button>
+      </div>
+
+      <div id="signupForm" class="space-y-3">
+        <div>
+          <label class="block text-[12px] font-medium text-ink mb-1">닉네임</label>
+          <input id="signupName" type="text" maxlength="16" placeholder="예: 김진운" class="w-full px-3.5 py-2.5 rounded-xl bg-paper border border-line focus:border-dusty text-[13.5px]" />
+        </div>
+        <div>
+          <label class="block text-[12px] font-medium text-ink mb-1">고유 태그 (#, 비워두면 자동 생성)</label>
+          <input id="signupTag" type="text" maxlength="6" placeholder="예: 1004" class="w-full px-3.5 py-2.5 rounded-xl bg-paper border border-line focus:border-dusty text-[13.5px]" />
+        </div>
+        <button id="signupSubmitBtn" type="button" class="w-full py-2.5 rounded-xl bg-dusty hover:bg-dustyHover text-white font-medium text-[14px] cursor-pointer transition-colors">
+          시작하기
+        </button>
+      </div>
+
+      <div id="loginForm" class="hidden space-y-3">
+        <div>
+          <label class="block text-[12px] font-medium text-ink mb-1">닉네임#태그</label>
+          <input id="loginFullTag" type="text" placeholder="예: 김진운#1004" class="w-full px-3.5 py-2.5 rounded-xl bg-paper border border-line focus:border-dusty text-[13.5px]" />
+        </div>
+        <button id="loginSubmitBtn" type="button" class="w-full py-2.5 rounded-xl bg-dusty hover:bg-dustyHover text-white font-medium text-[14px] cursor-pointer transition-colors">
+          로그인
+        </button>
+        <div id="savedAccountsWrap" class="pt-2 space-y-1.5"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 메인 디스코드형 4단 레이아웃 -->
+  <div id="mainApp" class="hidden h-[100dvh] flex overflow-hidden">
+    <div id="mobileBackdrop" class="fixed inset-0 bg-[#0F2B4E]/20 z-30 hidden lg:hidden"></div>
+
+    <!-- 1. 최좌측 서버/홈 레일 -->
+    <nav class="w-[62px] bg-rail border-r border-line flex flex-col items-center py-3 gap-2.5 shrink-0 z-40">
+      <button id="navServerBtn" type="button" title="벨루가 라운지" class="w-11 h-11 rounded-2xl bg-dusty text-white font-bold text-[15px] flex items-center justify-center soft-shadow cursor-pointer transition-transform hover:scale-105">
+        B
+      </button>
+      <div class="w-7 h-[1px] bg-line"></div>
+      <button id="navHomeBtn" type="button" title="친구 · 자유 DM" class="w-11 h-11 rounded-2xl bg-surface border border-line text-ink hover:border-dusty flex items-center justify-center text-[18px] cursor-pointer transition-colors">
+        💬
+      </button>
+      <div class="flex-1"></div>
+      <div id="mqttStatusDot" title="브로커 연결 상태" class="w-3 h-3 rounded-full bg-amber-400 border-2 border-surface"></div>
+    </nav>
+
+    <!-- 2. 좌측 채널 / 친구·DM 사이드바 -->
+    <aside id="leftSidebar" class="fixed md:static inset-y-0 left-[62px] md:left-0 z-40 w-[238px] bg-sidebar border-r border-line flex flex-col shrink-0 -translate-x-[130%] md:translate-x-0 transition-transform duration-200">
+      <div class="h-14 px-4 border-b border-line flex items-center justify-between shrink-0">
+        <h2 id="sidebarHeaderTitle" class="text-[14.5px] font-bold text-ink truncate">벨루가 라운지</h2>
+        <button id="closeMobileLeftBtn" type="button" class="md:hidden p-1 text-muted cursor-pointer">✕</button>
+      </div>
+
+      <!-- 서버 채널 목록 -->
+      <div id="serverChannelsPane" class="flex-1 overflow-y-auto calm-scroll p-3 space-y-4">
+        <section>
+          <div class="flex items-center justify-between px-1 mb-1.5">
+            <span class="text-[11px] font-semibold text-muted uppercase tracking-wider">텍스트 채널</span>
+            <button id="openCreateChannelBtn" type="button" title="새 채팅방 개설" class="w-5 h-5 rounded-md hover:bg-[#DCEAF7] text-ink text-[15px] leading-none flex items-center justify-center cursor-pointer">+</button>
+          </div>
+          <div id="textChannelList" class="space-y-1"></div>
+        </section>
+
+        <section>
+          <div class="px-1 mb-1.5">
+            <span class="text-[11px] font-semibold text-muted uppercase tracking-wider">음성 채널</span>
+          </div>
+          <div id="voiceChannelList" class="space-y-1"></div>
+        </section>
+      </div>
+
+      <!-- 친구 / 자유 DM 목록 -->
+      <div id="homeDmPane" class="hidden flex-1 overflow-y-auto calm-scroll p-3 space-y-4">
+        <section class="space-y-2">
+          <button id="openFreeDmBtn" type="button" class="w-full py-2 px-3 rounded-xl bg-surface border border-line hover:border-dusty text-[12.5px] font-medium text-ink flex items-center justify-center gap-1.5 cursor-pointer">
+            <span>✉️</span><span>누구에게나 DM 보내기</span>
+          </button>
+          <button id="openAddFriendBtn" type="button" class="w-full py-2 px-3 rounded-xl bg-[#E7F1FB] border border-[#CFE2F5] hover:border-dusty text-[12.5px] font-medium text-ink flex items-center justify-center gap-1.5 cursor-pointer">
+            <span>➕</span><span>친구 추가</span>
+          </button>
+        </section>
+        <section>
+          <p class="px-1 mb-1.5 text-[11px] font-semibold text-muted uppercase">대화 목록 / 친구</p>
+          <div id="dmList" class="space-y-1"></div>
+        </section>
+      </div>
+
+      <!-- 음성 연결 상태 바 -->
+      <div id="voiceActiveBar" class="hidden px-3 py-2 bg-[#E3F3EC] border-t border-[#C4E7D5] flex items-center justify-between gap-2 shrink-0">
+        <div class="min-w-0">
+          <div class="text-[11px] font-semibold text-[#1D7A52]">음성 연결됨 (<span id="voicePeerCount">0</span>명)</div>
+          <div id="voiceRoomNameLabel" class="text-[12px] text-ink truncate">수다-음성방</div>
+        </div>
+        <button id="leaveVoiceBtn" type="button" title="음성 나가기" class="px-2 py-1 rounded-lg bg-white/80 text-[11.5px] text-red-500 font-medium hover:bg-white cursor-pointer shrink-0">나가기</button>
+      </div>
+
+      <!-- 하단 내 프로필 바 -->
+      <div class="h-16 px-3 border-t border-line bg-[#E8F1FA]/80 flex items-center justify-between gap-2 shrink-0">
+        <button id="openProfileModalBtn" type="button" class="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-xl p-1 hover:bg-white/60 transition-colors cursor-pointer">
+          <div id="myAvatarRing" class="ring-wrap" style="background: transparent;">
+            <div id="myAvatar" class="w-8 h-8 rounded-full bg-dusty text-white text-[13px] font-semibold flex items-center justify-center overflow-hidden"></div>
+          </div>
+          <div class="min-w-0 flex-1 leading-tight">
+            <div id="myProfileName" class="text-[13px] font-semibold text-ink truncate">게스트</div>
+            <div id="myProfileTag" class="text-[11px] text-muted truncate">#0000</div>
+          </div>
+        </button>
+        <div class="flex items-center gap-1 shrink-0">
+          <button id="toggleMicBtn" type="button" title="마이크 켜기/끄기 (크롬 권한 요청)" class="w-8 h-8 rounded-lg hover:bg-white/70 flex items-center justify-center text-[15px] cursor-pointer">🎤</button>
+          <button id="logoutBtn" type="button" title="로그아웃" class="w-8 h-8 rounded-lg hover:bg-white/70 flex items-center justify-center text-[13px] text-muted cursor-pointer">⎋</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 3. 중앙 메인 채팅 영역 -->
+    <main class="flex-1 flex flex-col min-w-0 bg-paper">
+      <header class="h-14 px-4 border-b border-line bg-paper/90 backdrop-blur-sm flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <button id="openMobileLeftBtn" type="button" class="md:hidden p-1.5 rounded-lg text-muted hover:bg-[#E7F0F8] cursor-pointer">☰</button>
+          <div id="headerRoomIcon" class="w-8 h-8 rounded-xl bg-[#EDF4FB] border border-line flex items-center justify-center overflow-hidden shrink-0">
+            <span class="text-dusty font-semibold text-[16px]">#</span>
+          </div>
+          <h1 id="headerRoomTitle" class="text-[15px] font-semibold text-ink truncate">자유-수다방</h1>
+          <span id="headerRoomDesc" class="hidden sm:inline text-[12px] text-muted truncate ml-1">모두 함께 이야기하는 라운지</span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="openRoomImageBtn" type="button" class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface border border-line text-[11.5px] text-ink hover:border-dusty cursor-pointer">
+            방 이미지
+          </button>
+          <button id="copyMyTagBtn" type="button" class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EDF4FB] border border-line text-[11.5px] text-ink hover:border-dusty cursor-pointer">
+            <span id="myFullTagCopy">게스트#0000</span>
+          </button>
+          <button id="openMobileRightBtn" type="button" class="lg:hidden px-2 py-1 rounded-lg text-[12px] text-muted hover:bg-[#E7F0F8] cursor-pointer">멤버</button>
+        </div>
+      </header>
+      <input id="roomImageInput" type="file" accept="image/*" class="hidden" />
+
+      <div id="messagesArea" class="flex-1 overflow-y-auto calm-scroll p-4 space-y-4"></div>
+
+      <footer class="p-3 sm:p-4 pt-2 border-t border-line/70 bg-paper shrink-0">
+        <form id="chatForm" class="bg-surface border border-line focus-within:border-dusty rounded-2xl px-3 py-2 flex items-center gap-2 soft-shadow">
+          <input id="chatFileInput" type="file" class="hidden" />
+          <button id="attachFileBtn" type="button" title="사진 또는 파일 첨부 (최대 2MB)" class="w-9 h-9 rounded-xl hover:bg-[#EDF4FB] flex items-center justify-center text-[17px] text-muted hover:text-ink cursor-pointer shrink-0">📎</button>
+          <input id="chatMessageInput" type="text" placeholder="메시지를 입력하세요..." class="flex-1 bg-transparent text-[14px] text-ink placeholder:text-[#9AA5B1]" autocomplete="off" />
+          <button type="submit" class="px-4 py-2 rounded-xl bg-dusty hover:bg-dustyHover text-white text-[13px] font-medium cursor-pointer shrink-0 transition-colors">전송</button>
+        </form>
+      </footer>
+    </main>
+
+    <!-- 4. 우측 온라인 멤버 목록 -->
+    <aside id="rightSidebar" class="fixed lg:static inset-y-0 right-0 z-40 w-[210px] bg-sidebar border-l border-line flex flex-col shrink-0 translate-x-full lg:translate-x-0 transition-transform duration-200">
+      <div class="h-14 px-4 border-b border-line flex items-center justify-between shrink-0">
+        <span class="text-[12.5px] font-semibold text-muted">온라인 멤버 — <span id="onlineCount">1</span></span>
+        <button id="closeMobileRightBtn" type="button" class="lg:hidden p-1 text-muted cursor-pointer">✕</button>
+      </div>
+      <div id="memberList" class="flex-1 overflow-y-auto calm-scroll p-3 space-y-2"></div>
+    </aside>
+  </div>
+
+  <!-- 모달: 프로필 · 사진 · 테두리 · 태그 설정 -->
+  <div id="profileModal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+    <div id="profileBackdrop" class="absolute inset-0 bg-[#0F2B4E]/25 backdrop-blur-[1px]"></div>
+    <div class="relative w-full max-w-[420px] bg-surface border border-line rounded-2xl soft-shadow p-5 space-y-4 max-h-[90vh] overflow-y-auto calm-scroll">
+      <div class="flex items-center justify-between">
+        <h3 class="text-[15.5px] font-semibold text-ink">프로필 · 사진 · 테두리 설정</h3>
+        <button id="closeProfileModal" type="button" class="p-1.5 rounded-lg text-muted hover:bg-[#ECF2F7] cursor-pointer">✕</button>
+      </div>
+
+      <div class="p-3.5 rounded-2xl bg-paper border border-line flex items-center gap-3.5">
+        <div id="previewAvatarRing" class="ring-wrap" style="background: transparent;">
+          <div id="previewAvatar" class="w-12 h-12 rounded-full bg-dusty text-white text-[18px] font-bold flex items-center justify-center overflow-hidden"></div>
+        </div>
+        <div class="min-w-0 flex-1">
+          <div id="previewName" class="text-[14.5px] font-semibold text-ink truncate">게스트</div>
+          <div id="previewStatus" class="text-[12px] text-muted truncate">#0000</div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <input id="profilePhotoInput" type="file" accept="image/*" class="hidden" />
+        <button id="pickProfilePhotoBtn" type="button" class="flex-1 py-2 rounded-xl bg-paper border border-line hover:border-dusty text-[12.5px] font-medium text-ink cursor-pointer">사진 업로드</button>
+        <button id="resetProfilePhotoBtn" type="button" class="py-2 px-3 rounded-xl bg-paper border border-line hover:border-red-300 text-[12.5px] text-muted cursor-pointer">기본으로</button>
+      </div>
+
+      <div class="space-y-3 text-[13px]">
+        <div class="grid grid-cols-3 gap-2">
+          <div class="col-span-2">
+            <label class="block text-[12px] font-medium text-ink mb-1">닉네임</label>
+            <input id="profileNameInput" type="text" maxlength="16" class="w-full px-3 py-2 rounded-xl bg-paper border border-line focus:border-dusty" />
+          </div>
+          <div>
+            <label class="block text-[12px] font-medium text-ink mb-1">태그 (#)</label>
+            <input id="profileTagInput" type="text" maxlength="6" placeholder="0000" class="w-full px-3 py-2 rounded-xl bg-paper border border-line focus:border-dusty" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-[12px] font-medium text-ink mb-1">상태 메시지</label>
+          <input id="profileStatusInput" type="text" maxlength="36" placeholder="예: 코딩하는 중 ☕" class="w-full px-3 py-2 rounded-xl bg-paper border border-line focus:border-dusty" />
+        </div>
+        <div>
+          <label class="block text-[12px] font-medium text-ink mb-1.5">프로필 배경색</label>
+          <div id="colorOptionsWrap" class="flex flex-wrap gap-2"></div>
+        </div>
+        <div>
+          <label class="block text-[12px] font-medium text-ink mb-1.5">아바타 테두리</label>
+          <div id="borderOptionsWrap" class="grid grid-cols-3 gap-1.5"></div>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="cancelProfileBtn" type="button" class="px-4 py-2 rounded-xl border border-line text-[13px] text-muted cursor-pointer">취소</button>
+        <button id="saveProfileBtn" type="button" class="px-4 py-2 rounded-xl bg-dusty hover:bg-dustyHover text-white text-[13px] font-medium cursor-pointer">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달: 새 채팅방 개설 -->
+  <div id="createChannelModal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+    <div id="createChannelBackdrop" class="absolute inset-0 bg-[#0F2B4E]/25 backdrop-blur-[1px]"></div>
+    <div class="relative w-full max-w-[390px] bg-surface border border-line rounded-2xl soft-shadow p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-[15.5px] font-semibold text-ink">새 채팅방 개설</h3>
+        <button id="closeCreateChannelModal" type="button" class="p-1.5 rounded-lg text-muted hover:bg-[#ECF2F7] cursor-pointer">✕</button>
+      </div>
+      <div class="space-y-3 text-[13px]">
+        <div class="flex items-center gap-3">
+          <div id="newChannelImgPreview" class="w-12 h-12 rounded-2xl bg-[#EDF4FB] border border-line flex items-center justify-center text-dusty font-semibold overflow-hidden shrink-0">#</div>
+          <div>
+            <input id="newChannelImgInput" type="file" accept="image/*" class="hidden" />
+            <button id="pickNewChannelImgBtn" type="button" class="px-3 py-1.5 rounded-lg bg-paper border border-line hover:border-dusty text-[12px] font-medium text-ink cursor-pointer">채팅방 이미지 선택</button>
+          </div>
+        </div>
+        <div>
+          <label class="block text-[12px] font-medium text-ink mb-1">채팅방 이름</label>
+          <input id="newChannelNameInput" type="text" maxlength="20" placeholder="예: 게임-수다방" class="w-full px-3 py-2 rounded-xl bg-paper border border-line focus:border-dusty" />
+        </div>
+        <div>
+          <label class="block text-[12px] font-medium text-ink mb-1">설명 (선택)</label>
+          <input id="newChannelDescInput" type="text" maxlength="40" placeholder="예: 같이 게임할 사람 모여라" class="w-full px-3 py-2 rounded-xl bg-paper border border-line focus:border-dusty" />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button id="cancelCreateChannelBtn" type="button" class="px-4 py-2 rounded-xl border border-line text-[13px] text-muted cursor-pointer">취소</button>
+        <button id="confirmCreateChannelBtn" type="button" class="px-4 py-2 rounded-xl bg-dusty hover:bg-dustyHover text-white text-[13px] font-medium cursor-pointer">개설하기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달: 친구 추가 / 자유 DM -->
+  <div id="tagInputModal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+    <div id="tagInputBackdrop" class="absolute inset-0 bg-[#0F2B4E]/25 backdrop-blur-[1px]"></div>
+    <div class="relative w-full max-w-[360px] bg-surface border border-line rounded-2xl soft-shadow p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="tagModalTitle" class="text-[15.5px] font-semibold text-ink">친구 추가</h3>
+        <button id="closeTagModal" type="button" class="p-1.5 rounded-lg text-muted hover:bg-[#ECF2F7] cursor-pointer">✕</button>
+      </div>
+      <input id="tagModalInput" type="text" placeholder="닉네임#태그 입력 (예: 벨루가#1234)" class="w-full px-3.5 py-2.5 rounded-xl bg-paper border border-line focus:border-dusty text-[13.5px]" />
+      <div class="flex justify-end gap-2">
+        <button id="cancelTagModal" type="button" class="px-4 py-2 rounded-xl border border-line text-[13px] text-muted cursor-pointer">취소</button>
+        <button id="confirmTagModal" type="button" class="px-4 py-2 rounded-xl bg-dusty hover:bg-dustyHover text-white text-[13px] font-medium cursor-pointer">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 -->
+  <div id="toast" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-[90] px-4 py-2 rounded-xl bg-[#0F2B4E] text-white text-[12.5px] opacity-0 pointer-events-none transition-opacity duration-200"></div>
+
+  <script>
+    const STORAGE_ACCOUNTS = 'bt_accounts_v2';
+    const STORAGE_SESSION = 'bt_session_v2';
+    const STORAGE_FRIENDS = 'bt_friends_v2';
+    const STORAGE_MESSAGES = 'bt_messages_v2';
+    const STORAGE_CUSTOM_CHANNELS = 'bt_custom_channels_v2';
+    const STORAGE_ROOM_IMAGES = 'bt_room_images_v2';
+
+    const MQTT_BROKER = 'wss://broker.emqx.io:8084/mqtt';
+    const TOPIC_PREFIX = 'beluga_talk_public_v2/';
+    const ICE_SERVERS = {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' }
+      ]
+    };
+
+    // 하울링("삐-" 소리) 차단 및 선명한 통화 음질 옵션
+    const AUDIO_CONSTRAINTS = {
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        sampleRate: 48000,
+        channelCount: 1
+      }
+    };
+
+    const AVATAR_COLORS = ['#5EA3DF', '#4CB782', '#9B87F5', '#E88B8B', '#E9B15E', '#647991'];
+    const BORDER_STYLES = [
+      { id: 'none', name: '없음', css: 'transparent' },
+      { id: 'sky', name: '하늘', css: 'linear-gradient(135deg,#7CC4FA,#3B82F6)' },
+      { id: 'mint', name: '민트', css: 'linear-gradient(135deg,#6EE7B7,#059669)' },
+      { id: 'lavender', name: '라벤더', css: 'linear-gradient(135deg,#C4B5FD,#7C3AED)' },
+      { id: 'gold', name: '골드', css: 'linear-gradient(135deg,#FDE047,#F59E0B)' },
+      { id: 'aurora', name: '오로라', css: 'linear-gradient(135deg,#F472B6,#60A5FA,#34D399)' }
+    ];
+
+    // 고래가 물 뿜으며 노는 전체 채팅방 기본 SVG 이미지
+    const WHALE_PLAY_SVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(`
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+        <defs>
+          <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#CBE8FF"/>
+            <stop offset="100%" stop-color="#5EA3DF"/>
+          </linearGradient>
+        </defs>
+        <rect width="120" height="120" rx="28" fill="url(#bg)"/>
+        <path d="M58 34 Q52 20 42 22 M62 34 Q68 18 79 23 M60 32 Q60 15 60 12" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" fill="none"/>
+        <circle cx="42" cy="22" r="3" fill="#FFFFFF"/><circle cx="79" cy="23" r="3" fill="#FFFFFF"/>
+        <path d="M25 68 C25 46, 48 36, 70 40 C86 43, 94 56, 92 70 C90 81, 76 88, 56 88 C38 88, 25 80, 25 68 Z" fill="#FFFFFF"/>
+        <path d="M28 66 C18 62, 12 52, 16 45 C22 50, 28 54, 34 57 Z" fill="#FFFFFF"/>
+        <circle cx="75" cy="59" r="3.5" fill="#0F2B4E"/>
+        <path d="M68 69 Q75 74 83 68" stroke="#0F2B4E" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+        <path d="M0 92 Q30 82 60 92 T120 92 L120 120 L0 120 Z" fill="#3B82C4" opacity="0.75"/>
+      </svg>
+    `);
+
+    const DEFAULT_CHANNELS = [
+      { id: 'general', name: '자유-수다방', desc: '모두 함께 이야기하는 라운지' },
+      { id: 'dev', name: '코딩-스튜디오', desc: '코드 공유 및 질문방' }
+    ];
+    const VOICE_CHANNELS = [
+      { id: 'voice_lounge', name: '수다-음성방' },
+      { id: 'voice_study', name: '조용한-작업실' }
+    ];
+
+    function loadData(key, fallback) {
+      try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; }
+    }
+    function saveData(key, val) {
+      try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+    }
+    function escapeHtml(s) {
+      return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function getBorderCss(borderId) {
+      return (BORDER_STYLES.find(b => b.id === borderId) || BORDER_STYLES[0]).css;
+    }
+    function renderAvatarContent(el, name, photo) {
+      if (photo) {
+        el.innerHTML = `<img src="${photo}" alt="" class="w-full h-full object-cover" />`;
+      } else {
+        el.textContent = (name || '벨').slice(0, 1);
+      }
+    }
+
+    let currentUser = null;
+    let friends = loadData(STORAGE_FRIENDS, []);
+    let messagesByRoom = loadData(STORAGE_MESSAGES, {});
+    let customChannels = loadData(STORAGE_CUSTOM_CHANNELS, []);
+    let roomImages = loadData(STORAGE_ROOM_IMAGES, {});
+    let onlineMembers = new Map();
+
+    let viewMode = 'server';
+    let activeChannel = 'general';
+    let activeVoiceChannel = null;
+    let localStream = null;
+    let micMuted = false;
+    let peerConnections = new Map(); // remoteFullTag -> RTCPeerConnection
+
+    let mqttClient = null;
+    let bc = null;
+    try { bc = new BroadcastChannel('beluga_talk_bc_v2'); } catch {}
+
+    let draftProfileColor = AVATAR_COLORS[0];
+    let draftProfileBorder = 'none';
+    let draftProfilePhoto = null;
+    let draftNewChannelImg = null;
+    let tagModalMode = 'friend';
+    let toastTimer = null;
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('opacity-0');
+      t.classList.add('opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { t.classList.remove('opacity-100'); t.classList.add('opacity-0'); }, 2400);
+    }
+
+    function getAllTextChannels() {
+      return [...DEFAULT_CHANNELS, ...customChannels];
+    }
+
+    function dmRoomId(tagA, tagB) {
+      return 'dm_' + [tagA, tagB].sort().join('__');
+    }
+
+    function updateVoicePeerCount() {
+      const el = document.getElementById('voicePeerCount');
+      if (el) el.textContent = peerConnections.size;
+    }
+
+    // 실시간 통신 (MQTT + BroadcastChannel)
+    function connectRealtime() {
+      const dot = document.getElementById('mqttStatusDot');
+      if (bc) {
+        bc.onmessage = (e) => handlePacket(e.data.sub, e.data.payload);
+      }
+      if (typeof mqtt !== 'undefined') {
+        try {
+          mqttClient = mqtt.connect(MQTT_BROKER, { reconnectPeriod: 4000 });
+          mqttClient.on('connect', () => {
+            dot.className = 'w-3 h-3 rounded-full bg-online border-2 border-surface';
+            mqttClient.subscribe(TOPIC_PREFIX + '#');
+            broadcastPresence();
+          });
+          mqttClient.on('offline', () => {
+            dot.className = 'w-3 h-3 rounded-full bg-amber-400 border-2 border-surface';
+          });
+          mqttClient.on('message', (topic, message) => {
+            try {
+              const sub = topic.replace(TOPIC_PREFIX, '');
+              const payload = JSON.parse(message.toString());
+              handlePacket(sub, payload);
+            } catch {}
+          });
+        } catch {}
+      }
+      setInterval(() => { if (currentUser) broadcastPresence(); }, 15000);
+    }
+
+    function publishPacket(sub, payload) {
+      if (bc) { try { bc.postMessage({ sub, payload }); } catch {} }
+      if (mqttClient && mqttClient.connected) {
+        try { mqttClient.publish(TOPIC_PREFIX + sub, JSON.stringify(payload)); } catch {}
+      }
+    }
+
+    function broadcastPresence() {
+      if (!currentUser) return;
+      const p = {
+        fullTag: currentUser.fullTag,
+        name: currentUser.name,
+        tag: currentUser.tag,
+        status: currentUser.status || '',
+        color: currentUser.color || AVATAR_COLORS[0],
+        border: currentUser.border || 'none',
+        photo: currentUser.photo || null,
+        voiceChannel: activeVoiceChannel,
+        ts: Date.now()
+      };
+      onlineMembers.set(currentUser.fullTag, p);
+      renderMembers();
+      publishPacket('presence', p);
+    }
+
+    function handlePacket(sub, payload) {
+      if (!payload) return;
+      if (sub === 'presence' && payload.fullTag) {
+        onlineMembers.set(payload.fullTag, payload);
+        renderMembers();
+        if (activeVoiceChannel && payload.fullTag !== currentUser?.fullTag) {
+          if (payload.voiceChannel === activeVoiceChannel && !peerConnections.has(payload.fullTag)) {
+            if (currentUser.fullTag < payload.fullTag) createPeerConnection(payload.fullTag, true);
+          } else if (payload.voiceChannel !== activeVoiceChannel && peerConnections.has(payload.fullTag)) {
+            closePeerConnection(payload.fullTag);
+          }
+        }
+      } else if (sub === 'voice_sig') {
+        handleVoiceSignal(payload);
+      } else if (sub === 'chat' && payload.roomId) {
+        if (payload.sender === currentUser?.fullTag && messagesByRoom[payload.roomId]?.some(m => m.id === payload.id)) return;
+        if (!messagesByRoom[payload.roomId]) messagesByRoom[payload.roomId] = [];
+        if (messagesByRoom[payload.roomId].some(m => m.id === payload.id)) return;
+        messagesByRoom[payload.roomId].push(payload);
+        saveData(STORAGE_MESSAGES, messagesByRoom);
+        if (payload.roomId === activeChannel) renderMessages();
+      } else if (sub === 'channels' && payload.type === 'new_channel' && payload.channel) {
+        if (!customChannels.some(c => c.id === payload.channel.id)) {
+          customChannels.push(payload.channel);
+          if (payload.channel.image) {
+            roomImages[payload.channel.id] = payload.channel.image;
+            saveData(STORAGE_ROOM_IMAGES, roomImages);
+          }
+          saveData(STORAGE_CUSTOM_CHANNELS, customChannels);
+          renderChannels();
+        }
+      }
+    }
+
+    // WebRTC P2P 음성 통화 엔진
+    function createPeerConnection(remoteTag, isInitiator) {
+      if (peerConnections.has(remoteTag)) return peerConnections.get(remoteTag);
+      const pc = new RTCPeerConnection(ICE_SERVERS);
+      peerConnections.set(remoteTag, pc);
+      updateVoicePeerCount();
+
+      if (localStream) {
+        localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+      }
+
+      pc.onicecandidate = (e) => {
+        if (e.candidate) {
+          publishPacket('voice_sig', {
+            type: 'ice',
+            room: activeVoiceChannel,
+            from: currentUser.fullTag,
+            to: remoteTag,
+            candidate: e.candidate
+          });
+        }
+      };
+
+      pc.ontrack = (e) => {
+        const container = document.getElementById('remoteAudioContainer');
+        const audioId = 'audio_' + btoa(unescape(encodeURIComponent(remoteTag))).replace(/[^a-zA-Z0-9]/g, '');
+        let audio = document.getElementById(audioId);
+        if (!audio) {
+          audio = document.createElement('audio');
+          audio.id = audioId;
+          audio.autoplay = true;
+          audio.playsInline = true;
+          container.appendChild(audio);
+        }
+        audio.srcObject = e.streams[0];
+        audio.play().catch(() => {});
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (['disconnected', 'failed', 'closed'].includes(pc.connectionState)) {
+          closePeerConnection(remoteTag);
+        }
+      };
+
+      if (isInitiator) {
+        pc.createOffer({ offerToReceiveAudio: true })
+          .then(offer => pc.setLocalDescription(offer))
+          .then(() => {
+            publishPacket('voice_sig', {
+              type: 'offer',
+              room: activeVoiceChannel,
+              from: currentUser.fullTag,
+              to: remoteTag,
+              sdp: pc.localDescription
+            });
+          })
+          .catch(() => {});
+      }
+
+      return pc;
+    }
+
+    function closePeerConnection(remoteTag) {
+      const pc = peerConnections.get(remoteTag);
+      if (pc) {
+        try { pc.close(); } catch {}
+        peerConnections.delete(remoteTag);
+      }
+      const audioId = 'audio_' + btoa(unescape(encodeURIComponent(remoteTag))).replace(/[^a-zA-Z0-9]/g, '');
+      const audio = document.getElementById(audioId);
+      if (audio) audio.remove();
+      updateVoicePeerCount();
+    }
+
+    async function handleVoiceSignal(sig) {
+      if (!currentUser || !activeVoiceChannel) return;
+      if (sig.from === currentUser.fullTag) return;
+      if (sig.room !== activeVoiceChannel) return;
+      if (sig.to && sig.to !== currentUser.fullTag) return;
+
+      if (sig.type === 'join') {
+        createPeerConnection(sig.from, true);
+      } else if (sig.type === 'leave') {
+        closePeerConnection(sig.from);
+      } else if (sig.type === 'offer') {
+        const pc = createPeerConnection(sig.from, false);
+        try {
+          await pc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          publishPacket('voice_sig', {
+            type: 'answer',
+            room: activeVoiceChannel,
+            from: currentUser.fullTag,
+            to: sig.from,
+            sdp: pc.localDescription
+          });
+        } catch {}
+      } else if (sig.type === 'answer') {
+        const pc = peerConnections.get(sig.from);
+        if (pc) {
+          try { await pc.setRemoteDescription(new RTCSessionDescription(sig.sdp)); } catch {}
+        }
+      } else if (sig.type === 'ice') {
+        const pc = peerConnections.get(sig.from);
+        if (pc && sig.candidate) {
+          try { await pc.addIceCandidate(new RTCIceCandidate(sig.candidate)); } catch {}
+        }
+      }
+    }
+
+    // UI 렌더링
+    function updateMyProfileUI() {
+      if (!currentUser) return;
+      document.getElementById('myProfileName').textContent = currentUser.name;
+      document.getElementById('myProfileTag').textContent = currentUser.status || ('#' + currentUser.tag);
+      document.getElementById('myFullTagCopy').textContent = currentUser.fullTag;
+      const av = document.getElementById('myAvatar');
+      av.style.backgroundColor = currentUser.color || AVATAR_COLORS[0];
+      renderAvatarContent(av, currentUser.name, currentUser.photo);
+      document.getElementById('myAvatarRing').style.background = getBorderCss(currentUser.border);
+    }
+
+    function renderChannels() {
+      const textList = document.getElementById('textChannelList');
+      textList.innerHTML = '';
+      getAllTextChannels().forEach(ch => {
+        const active = viewMode === 'server' && activeChannel === ch.id;
+        const imgUrl = roomImages[ch.id] || ch.image || (ch.id === 'general' ? WHALE_PLAY_SVG : null);
+        const iconHtml = imgUrl
+          ? `<img src="${imgUrl}" alt="" class="w-6 h-6 rounded-lg object-cover shrink-0 border border-line/70" />`
+          : `<span class="w-6 h-6 rounded-lg bg-[#EDF4FB] text-dusty font-semibold text-[13px] flex items-center justify-center shrink-0">#</span>`;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `w-full px-2 py-1.5 rounded-xl text-[13.5px] flex items-center gap-2 cursor-pointer transition-colors ${active ? 'bg-[#E1EDF8] text-ink font-medium' : 'text-muted hover:text-ink hover:bg-[#E7F0F8]/70'}`;
+        btn.innerHTML = `${iconHtml}<span class="truncate">${escapeHtml(ch.name)}</span>`;
+        btn.addEventListener('click', () => {
+          switchRoom(ch.id, ch.name, ch.desc || '사용자 개설 채팅방', 'server');
+          closeMobileDrawers();
+        });
+        textList.appendChild(btn);
+      });
+
+      const voiceList = document.getElementById('voiceChannelList');
+      voiceList.innerHTML = '';
+      VOICE_CHANNELS.forEach(vc => {
+        const joined = activeVoiceChannel === vc.id;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `w-full px-2 py-1.5 rounded-xl text-[13.5px] flex items-center gap-2 cursor-pointer transition-colors ${joined ? 'bg-[#E3F3EC] text-[#1D7A52] font-medium' : 'text-muted hover:text-ink hover:bg-[#E7F0F8]/70'}`;
+        btn.innerHTML = `<span class="text-[14px]">🔊</span><span class="truncate">${escapeHtml(vc.name)}</span>`;
+        btn.addEventListener('click', () => joinVoiceChannel(vc));
+        voiceList.appendChild(btn);
+      });
+    }
+
+    function renderDmList() {
+      const dmList = document.getElementById('dmList');
+      dmList.innerHTML = '';
+      const peers = new Set(friends);
+      Object.keys(messagesByRoom).forEach(r => {
+        if (r.startsWith('dm_') && currentUser) {
+          const parts = r.slice(3).split('__');
+          if (parts.includes(currentUser.fullTag)) {
+            const other = parts.find(p => p !== currentUser.fullTag);
+            if (other) peers.add(other);
+          }
+        }
+      });
+      if (peers.size === 0) {
+        dmList.innerHTML = `<p class="text-[12px] text-muted px-2 py-3 text-center">아직 대화 상대가 없어요.<br/>멤버를 클릭해 DM을 시작해 보세요!</p>`;
+        return;
+      }
+      peers.forEach(tag => {
+        const rid = dmRoomId(currentUser.fullTag, tag);
+        const active = viewMode === 'home' && activeChannel === rid;
+        const m = onlineMembers.get(tag);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `w-full px-2.5 py-2 rounded-xl text-[13px] flex items-center gap-2 cursor-pointer ${active ? 'bg-[#E1EDF8] text-ink font-medium' : 'text-muted hover:bg-[#E7F0F8]/70 hover:text-ink'}`;
+        btn.innerHTML = `<span class="w-2 h-2 rounded-full ${m ? 'bg-online' : 'bg-[#CBD5E1]'} shrink-0"></span><span class="truncate">${escapeHtml(tag)}</span>`;
+        btn.addEventListener('click', () => {
+          switchRoom(rid, tag, '1:1 다이렉트 메시지', 'home');
+          closeMobileDrawers();
+        });
+        dmList.appendChild(btn);
+      });
+    }
+
+    function renderMembers() {
+      const list = document.getElementById('memberList');
+      list.innerHTML = '';
+      const members = Array.from(onlineMembers.values());
+      document.getElementById('onlineCount').textContent = members.length;
+      members.forEach(m => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'w-full p-1.5 rounded-xl hover:bg-[#E5EFF9] flex items-center gap-2 text-left cursor-pointer transition-colors';
+        const avInner = m.photo ? `<img src="${m.photo}" alt="" class="w-full h-full object-cover" />` : escapeHtml((m.name || '벨').slice(0, 1));
+        btn.innerHTML = `
+          <div class="ring-wrap" style="background:${getBorderCss(m.border)}">
+            <div class="w-7 h-7 rounded-full text-white text-[12px] font-semibold flex items-center justify-center overflow-hidden" style="background:${m.color || '#5EA3DF'}">${avInner}</div>
+          </div>
+          <div class="min-w-0 flex-1 leading-tight">
+            <div class="text-[12.5px] font-medium text-ink truncate">${escapeHtml(m.name)}</div>
+            <div class="text-[10.5px] text-muted truncate">${escapeHtml(m.voiceChannel ? '🔊 음성 참여 중' : (m.status || '#' + m.tag))}</div>
+          </div>
+        `;
+        if (currentUser && m.fullTag !== currentUser.fullTag) {
+          btn.addEventListener('click', () => {
+            switchRoom(dmRoomId(currentUser.fullTag, m.fullTag), m.fullTag, '1:1 자유 DM', 'home');
+            closeMobileDrawers();
+          });
+        }
+        list.appendChild(btn);
+      });
+    }
+
+    function switchRoom(roomId, title, desc, mode) {
+      viewMode = mode;
+      activeChannel = roomId;
+      document.getElementById('serverChannelsPane').classList.toggle('hidden', mode !== 'server');
+      document.getElementById('homeDmPane').classList.toggle('hidden', mode !== 'home');
+      document.getElementById('sidebarHeaderTitle').textContent = mode === 'server' ? '벨루가 라운지' : '친구 · DM';
+
+      const iconBox = document.getElementById('headerRoomIcon');
+      const imgUrl = mode === 'server' ? (roomImages[roomId] || (roomId === 'general' ? WHALE_PLAY_SVG : null)) : null;
+      iconBox.innerHTML = imgUrl
+        ? `<img src="${imgUrl}" alt="" class="w-full h-full object-cover" />`
+        : `<span class="text-dusty font-semibold text-[16px]">${mode === 'server' ? '#' : '@'}</span>`;
+      document.getElementById('openRoomImageBtn').classList.toggle('hidden', mode !== 'server');
+      document.getElementById('headerRoomTitle').textContent = title;
+      document.getElementById('headerRoomDesc').textContent = desc;
+
+      renderChannels();
+      renderDmList();
+      renderMessages();
+    }
+
+    function renderMessages() {
+      const area = document.getElementById('messagesArea');
+      area.innerHTML = '';
+      const msgs = messagesByRoom[activeChannel] || [];
+      if (msgs.length === 0) {
+        area.innerHTML = `<div class="h-full flex flex-col items-center justify-center text-center text-muted text-[13px] py-12"><div class="text-3xl mb-2">🐳</div><p>아직 메시지가 없어요. 첫 인사를 건네보세요!</p></div>`;
+        return;
+      }
+      msgs.forEach(m => {
+        const isMe = currentUser && m.sender === currentUser.fullTag;
+        const row = document.createElement('div');
+        row.className = 'flex items-start gap-3';
+        const avInner = m.photo ? `<img src="${m.photo}" alt="" class="w-full h-full object-cover" />` : escapeHtml((m.name || '벨').slice(0, 1));
+        let bodyHtml = m.text ? `<div class="text-[14px] text-ink leading-relaxed break-words whitespace-pre-wrap">${escapeHtml(m.text)}</div>` : '';
+        if (m.file) {
+          if (m.file.type?.startsWith('image/')) {
+            bodyHtml += `<img src="${m.file.data}" alt="${escapeHtml(m.file.name)}" class="mt-2 max-w-[280px] max-h-[240px] rounded-xl border border-line object-cover" />`;
+          } else {
+            bodyHtml += `<a href="${m.file.data}" download="${escapeHtml(m.file.name)}" class="mt-2 inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-surface border border-line hover:border-dusty text-[12.5px] text-ink"><span>📄</span><span class="truncate max-w-[200px]">${escapeHtml(m.file.name)}</span></a>`;
+          }
+        }
+        row.innerHTML = `
+          <div class="ring-wrap mt-0.5" style="background:${getBorderCss(m.border)}">
+            <div class="w-9 h-9 rounded-full text-white text-[14px] font-semibold flex items-center justify-center overflow-hidden" style="background:${m.color || '#5EA3DF'}">${avInner}</div>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-baseline gap-2">
+              <span class="text-[13.5px] font-semibold ${isMe ? 'text-dusty' : 'text-ink'}">${escapeHtml(m.name)}</span>
+              <span class="text-[11px] text-muted">${escapeHtml(m.time || '')}</span>
+            </div>
+            ${bodyHtml}
+          </div>
+        `;
+        area.appendChild(row);
+      });
+      area.scrollTop = area.scrollHeight;
+    }
+
+    // 음성 채팅 (하울링 차단 + 고음질 마이크 권한 요청 + WebRTC 실시간 연결)
+    async function joinVoiceChannel(vc) {
+      if (activeVoiceChannel === vc.id) return;
+      if (activeVoiceChannel) leaveVoiceChannel();
+
+      let hasMic = false;
+      try {
+        if (!localStream && navigator.mediaDevices?.getUserMedia) {
+          localStream = await navigator.mediaDevices.getUserMedia(AUDIO_CONSTRAINTS);
+          hasMic = true;
+          micMuted = false;
+        } else if (localStream) {
+          hasMic = true;
+        }
+      } catch {
+        hasMic = false;
+        micMuted = true;
+      }
+
+      activeVoiceChannel = vc.id;
+      document.getElementById('voiceActiveBar').classList.remove('hidden');
+      document.getElementById('voiceRoomNameLabel').textContent = hasMic ? vc.name : `${vc.name} (듣기 모드)`;
+      document.getElementById('toggleMicBtn').textContent = micMuted ? '🔇' : '🎤';
+      renderChannels();
+      broadcastPresence();
+      publishPacket('voice_sig', { type: 'join', room: vc.id, from: currentUser.fullTag });
+      showToast(hasMic ? `${vc.name}에 입장했어요` : `${vc.name}에 듣기 모드로 입장했어요`);
+    }
+
+    async function toggleMic() {
+      if (!localStream && navigator.mediaDevices?.getUserMedia) {
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia(AUDIO_CONSTRAINTS);
+          micMuted = false;
+          peerConnections.forEach((pc, remoteTag) => {
+            localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+            pc.createOffer().then(o => pc.setLocalDescription(o)).then(() => {
+              publishPacket('voice_sig', { type: 'offer', room: activeVoiceChannel, from: currentUser.fullTag, to: remoteTag, sdp: pc.localDescription });
+            }).catch(() => {});
+          });
+          const lbl = document.getElementById('voiceRoomNameLabel');
+          if (lbl) lbl.textContent = lbl.textContent.replace(' (듣기 모드)', '');
+          showToast('마이크가 연결되었어요!');
+        } catch {
+          micMuted = true;
+          showToast('주소창 자물쇠 아이콘에서 마이크 권한을 허용해 주세요');
+        }
+      } else {
+        micMuted = !micMuted;
+        if (localStream) localStream.getAudioTracks().forEach(t => { t.enabled = !micMuted; });
+        showToast(micMuted ? '마이크를 껐어요' : '마이크를 켰어요');
+      }
+      document.getElementById('toggleMicBtn').textContent = micMuted ? '🔇' : '🎤';
+      broadcastPresence();
+    }
+
+    function leaveVoiceChannel() {
+      if (activeVoiceChannel) {
+        publishPacket('voice_sig', { type: 'leave', room: activeVoiceChannel, from: currentUser.fullTag });
+      }
+      Array.from(peerConnections.keys()).forEach(tag => closePeerConnection(tag));
+      activeVoiceChannel = null;
+      document.getElementById('voiceActiveBar').classList.add('hidden');
+      renderChannels();
+      broadcastPresence();
+      showToast('음성 채널에서 나왔어요');
+    }
+
+    function enterMainApp() {
+      document.getElementById('authScreen').classList.add('hidden');
+      document.getElementById('mainApp').classList.remove('hidden');
+      updateMyProfileUI();
+      renderChannels();
+      renderDmList();
+      switchRoom('general', '자유-수다방', '모두 함께 이야기하는 라운지', 'server');
+      connectRealtime();
+    }
+
+    function closeMobileDrawers() {
+      document.getElementById('leftSidebar').classList.add('-translate-x-[130%]');
+      document.getElementById('rightSidebar').classList.add('translate-x-full');
+      document.getElementById('mobileBackdrop').classList.add('hidden');
+    }
+
+    // 프로필 옵션 렌더링
+    function renderProfileOptions() {
+      const cWrap = document.getElementById('colorOptionsWrap');
+      cWrap.innerHTML = '';
+      AVATAR_COLORS.forEach(c => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `w-7 h-7 rounded-full cursor-pointer border-2 ${draftProfileColor === c ? 'border-ink scale-110' : 'border-transparent'}`;
+        b.style.backgroundColor = c;
+        b.addEventListener('click', () => { draftProfileColor = c; renderProfileOptions(); renderProfilePreview(); });
+        cWrap.appendChild(b);
+      });
+
+      const bWrap = document.getElementById('borderOptionsWrap');
+      bWrap.innerHTML = '';
+      BORDER_STYLES.forEach(st => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `py-1.5 rounded-lg text-[12px] border cursor-pointer ${draftProfileBorder === st.id ? 'border-dusty bg-[#EAF2FB] text-ink font-medium' : 'border-line bg-paper text-muted'}`;
+        b.textContent = st.name;
+        b.addEventListener('click', () => { draftProfileBorder = st.id; renderProfileOptions(); renderProfilePreview(); });
+        bWrap.appendChild(b);
+      });
+    }
+
+    function renderProfilePreview() {
+      const nameVal = document.getElementById('profileNameInput').value.trim() || currentUser.name;
+      const tagVal = document.getElementById('profileTagInput').value.trim().replace(/[^a-zA-Z0-9가-힣]/g, '') || currentUser.tag;
+      const statusVal = document.getElementById('profileStatusInput').value.trim();
+      const av = document.getElementById('previewAvatar');
+      av.style.backgroundColor = draftProfileColor;
+      renderAvatarContent(av, nameVal, draftProfilePhoto);
+      document.getElementById('previewAvatarRing').style.background = getBorderCss(draftProfileBorder);
+      document.getElementById('previewName').textContent = nameVal;
+      document.getElementById('previewStatus').textContent = statusVal || ('#' + tagVal);
+    }
+
+    // 이벤트 바인딩
+    function bindEvents() {
+      document.getElementById('authTabSignup').addEventListener('click', () => {
+        document.getElementById('signupForm').classList.remove('hidden');
+        document.getElementById('loginForm').classList.add('hidden');
+      });
+      document.getElementById('authTabLogin').addEventListener('click', () => {
+        document.getElementById('signupForm').classList.add('hidden');
+        document.getElementById('loginForm').classList.remove('hidden');
+      });
+      document.getElementById('signupSubmitBtn').addEventListener('click', () => {
+        const name = document.getElementById('signupName').value.trim();
+        if (!name) return showToast('닉네임을 입력해 주세요');
+        const rawTag = document.getElementById('signupTag').value.trim().replace(/[^a-zA-Z0-9가-힣]/g, '');
+        const tag = rawTag || String(Math.floor(1000 + Math.random() * 9000));
+        const user = { name, tag, fullTag: `${name}#${tag}`, status: '', color: AVATAR_COLORS[0], border: 'none', photo: null };
+        const accounts = loadData(STORAGE_ACCOUNTS, []);
+        if (!accounts.some(a => a.fullTag === user.fullTag)) accounts.push(user);
+        saveData(STORAGE_ACCOUNTS, accounts);
+        saveData(STORAGE_SESSION, user);
+        currentUser = user;
+        enterMainApp();
+      });
+      document.getElementById('loginSubmitBtn').addEventListener('click', () => {
+        const fullTag = document.getElementById('loginFullTag').value.trim();
+        if (!fullTag.includes('#')) return showToast('닉네임#태그 형식으로 입력해 주세요');
+        const accounts = loadData(STORAGE_ACCOUNTS, []);
+        let found = accounts.find(a => a.fullTag === fullTag);
+        if (!found) {
+          const [n, t] = fullTag.split('#');
+          found = { name: n, tag: t, fullTag, status: '', color: AVATAR_COLORS[1], border: 'none', photo: null };
+          accounts.push(found);
+          saveData(STORAGE_ACCOUNTS, accounts);
+        }
+        saveData(STORAGE_SESSION, found);
+        currentUser = found;
+        enterMainApp();
+      });
+
+      document.getElementById('navServerBtn').addEventListener('click', () => switchRoom('general', '자유-수다방', '모두 함께 이야기하는 라운지', 'server'));
+      document.getElementById('navHomeBtn').addEventListener('click', () => {
+        viewMode = 'home';
+        document.getElementById('serverChannelsPane').classList.add('hidden');
+        document.getElementById('homeDmPane').classList.remove('hidden');
+        document.getElementById('sidebarHeaderTitle').textContent = '친구 · DM';
+        renderDmList();
+      });
+      document.getElementById('openMobileLeftBtn').addEventListener('click', () => {
+        document.getElementById('leftSidebar').classList.remove('-translate-x-[130%]');
+        document.getElementById('mobileBackdrop').classList.remove('hidden');
+      });
+      document.getElementById('closeMobileLeftBtn').addEventListener('click', closeMobileDrawers);
+      document.getElementById('openMobileRightBtn').addEventListener('click', () => {
+        document.getElementById('rightSidebar').classList.remove('translate-x-full');
+        document.getElementById('mobileBackdrop').classList.remove('hidden');
+      });
+      document.getElementById('closeMobileRightBtn').addEventListener('click', closeMobileDrawers);
+      document.getElementById('mobileBackdrop').addEventListener('click', closeMobileDrawers);
+
+      document.getElementById('chatForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = document.getElementById('chatMessageInput');
+        const text = input.value.trim();
+        if (!text || !currentUser) return;
+        const msg = {
+          id: 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          roomId: activeChannel,
+          sender: currentUser.fullTag,
+          name: currentUser.name,
+          color: currentUser.color,
+          border: currentUser.border,
+          photo: currentUser.photo || null,
+          text,
+          time: new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
+        };
+        if (!messagesByRoom[activeChannel]) messagesByRoom[activeChannel] = [];
+        messagesByRoom[activeChannel].push(msg);
+        saveData(STORAGE_MESSAGES, messagesByRoom);
+        renderMessages();
+        publishPacket('chat', msg);
+        input.value = '';
+      });
+
+      const fileInput = document.getElementById('chatFileInput');
+      document.getElementById('attachFileBtn').addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        fileInput.value = '';
+        if (!file || !currentUser) return;
+        if (file.size > 2 * 1024 * 1024) return showToast('파일은 최대 2MB까지 올릴 수 있어요');
+        const reader = new FileReader();
+        reader.onload = () => {
+          const msg = {
+            id: 'f_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            roomId: activeChannel,
+            sender: currentUser.fullTag,
+            name: currentUser.name,
+            color: currentUser.color,
+            border: currentUser.border,
+            photo: currentUser.photo || null,
+            text: '',
+            file: { name: file.name, type: file.type, data: reader.result },
+            time: new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
+          };
+          if (!messagesByRoom[activeChannel]) messagesByRoom[activeChannel] = [];
+          messagesByRoom[activeChannel].push(msg);
+          saveData(STORAGE_MESSAGES, messagesByRoom);
+          renderMessages();
+          publishPacket('chat', msg);
+        };
+        reader.readAsDataURL(file);
+      });
+
+      document.getElementById('toggleMicBtn').addEventListener('click', toggleMic);
+      document.getElementById('leaveVoiceBtn').addEventListener('click', leaveVoiceChannel);
+      document.getElementById('logoutBtn').addEventListener('click', () => {
+        localStorage.removeItem(STORAGE_SESSION);
+        location.reload();
+      });
+      document.getElementById('copyMyTagBtn').addEventListener('click', () => {
+        if (!currentUser) return;
+        navigator.clipboard?.writeText(currentUser.fullTag).catch(() => {});
+        showToast(`내 태그(${currentUser.fullTag})를 복사했어요`);
+      });
+
+      const profileModal = document.getElementById('profileModal');
+      const closeProfile = () => profileModal.classList.add('hidden');
+      document.getElementById('openProfileModalBtn').addEventListener('click', () => {
+        if (!currentUser) return;
+        draftProfileColor = currentUser.color || AVATAR_COLORS[0];
+        draftProfileBorder = currentUser.border || 'none';
+        draftProfilePhoto = currentUser.photo || null;
+        document.getElementById('profileNameInput').value = currentUser.name;
+        document.getElementById('profileTagInput').value = currentUser.tag;
+        document.getElementById('profileStatusInput').value = currentUser.status || '';
+        renderProfileOptions();
+        renderProfilePreview();
+        profileModal.classList.remove('hidden');
+      });
+      document.getElementById('closeProfileModal').addEventListener('click', closeProfile);
+      document.getElementById('cancelProfileBtn').addEventListener('click', closeProfile);
+      document.getElementById('profileBackdrop').addEventListener('click', closeProfile);
+      document.getElementById('profileNameInput').addEventListener('input', renderProfilePreview);
+      document.getElementById('profileTagInput').addEventListener('input', renderProfilePreview);
+      document.getElementById('profileStatusInput').addEventListener('input', renderProfilePreview);
+      document.getElementById('pickProfilePhotoBtn').addEventListener('click', () => document.getElementById('profilePhotoInput').click());
+      document.getElementById('resetProfilePhotoBtn').addEventListener('click', () => { draftProfilePhoto = null; renderProfilePreview(); });
+      document.getElementById('profilePhotoInput').addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => { draftProfilePhoto = reader.result; renderProfilePreview(); };
+        reader.readAsDataURL(file);
+      });
+      document.getElementById('saveProfileBtn').addEventListener('click', () => {
+        const newName = document.getElementById('profileNameInput').value.trim();
+        const newTag = document.getElementById('profileTagInput').value.trim().replace(/[^a-zA-Z0-9가-힣]/g, '');
+        if (!newName) return showToast('닉네임을 입력해 주세요');
+        if (!newTag) return showToast('태그 번호를 입력해 주세요');
+        const oldFullTag = currentUser.fullTag;
+        currentUser.name = newName;
+        currentUser.tag = newTag;
+        currentUser.fullTag = `${newName}#${newTag}`;
+        currentUser.status = document.getElementById('profileStatusInput').value.trim();
+        currentUser.color = draftProfileColor;
+        currentUser.border = draftProfileBorder;
+        currentUser.photo = draftProfilePhoto || null;
+        if (oldFullTag !== currentUser.fullTag) onlineMembers.delete(oldFullTag);
+        saveData(STORAGE_SESSION, currentUser);
+        updateMyProfileUI();
+        broadcastPresence();
+        closeProfile();
+        showToast('프로필과 태그를 저장했어요!');
+      });
+
+      const chModal = document.getElementById('createChannelModal');
+      const closeCh = () => chModal.classList.add('hidden');
+      document.getElementById('openCreateChannelBtn').addEventListener('click', () => {
+        document.getElementById('newChannelNameInput').value = '';
+        document.getElementById('newChannelDescInput').value = '';
+        draftNewChannelImg = null;
+        document.getElementById('newChannelImgPreview').textContent = '#';
+        chModal.classList.remove('hidden');
+      });
+      document.getElementById('pickNewChannelImgBtn').addEventListener('click', () => document.getElementById('newChannelImgInput').click());
+      document.getElementById('newChannelImgInput').addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          draftNewChannelImg = reader.result;
+          document.getElementById('newChannelImgPreview').innerHTML = `<img src="${draftNewChannelImg}" alt="" class="w-full h-full object-cover" />`;
+        };
+        reader.readAsDataURL(file);
+      });
+      document.getElementById('closeCreateChannelModal').addEventListener('click', closeCh);
+      document.getElementById('cancelCreateChannelBtn').addEventListener('click', closeCh);
+      document.getElementById('createChannelBackdrop').addEventListener('click', closeCh);
+      document.getElementById('confirmCreateChannelBtn').addEventListener('click', () => {
+        const name = document.getElementById('newChannelNameInput').value.trim();
+        const desc = document.getElementById('newChannelDescInput').value.trim() || '사용자 개설 채팅방';
+        if (!name) return showToast('채팅방 이름을 입력해 주세요');
+        const newCh = { id: 'room_' + Date.now().toString(36), name, desc, image: draftNewChannelImg || null };
+        if (draftNewChannelImg) { roomImages[newCh.id] = draftNewChannelImg; saveData(STORAGE_ROOM_IMAGES, roomImages); }
+        customChannels.push(newCh);
+        saveData(STORAGE_CUSTOM_CHANNELS, customChannels);
+        publishPacket('channels', { type: 'new_channel', channel: newCh });
+        closeCh();
+        renderChannels();
+        switchRoom(newCh.id, newCh.name, newCh.desc, 'server');
+      });
+
+      document.getElementById('openRoomImageBtn').addEventListener('click', () => {
+        if (viewMode === 'server') document.getElementById('roomImageInput').click();
+      });
+      document.getElementById('roomImageInput').addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file || viewMode !== 'server') return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          roomImages[activeChannel] = reader.result;
+          saveData(STORAGE_ROOM_IMAGES, roomImages);
+          renderChannels();
+          document.getElementById('headerRoomIcon').innerHTML = `<img src="${reader.result}" alt="" class="w-full h-full object-cover" />`;
+          showToast('채팅방 이미지를 변경했어요!');
+        };
+        reader.readAsDataURL(file);
+      });
+
+      const tagModal = document.getElementById('tagInputModal');
+      const closeTag = () => tagModal.classList.add('hidden');
+      document.getElementById('openAddFriendBtn').addEventListener('click', () => {
+        tagModalMode = 'friend';
+        document.getElementById('tagModalTitle').textContent = '친구 추가';
+        document.getElementById('tagModalInput').value = '';
+        tagModal.classList.remove('hidden');
+      });
+      document.getElementById('openFreeDmBtn').addEventListener('click', () => {
+        tagModalMode = 'dm';
+        document.getElementById('tagModalTitle').textContent = '누구에게나 DM 보내기';
+        document.getElementById('tagModalInput').value = '';
+        tagModal.classList.remove('hidden');
+      });
+      document.getElementById('closeTagModal').addEventListener('click', closeTag);
+      document.getElementById('cancelTagModal').addEventListener('click', closeTag);
+      document.getElementById('tagInputBackdrop').addEventListener('click', closeTag);
+      document.getElementById('confirmTagModal').addEventListener('click', () => {
+        const val = document.getElementById('tagModalInput').value.trim();
+        if (!val.includes('#')) return showToast('닉네임#태그 형식으로 입력해 주세요');
+        if (tagModalMode === 'friend') {
+          if (!friends.includes(val)) { friends.push(val); saveData(STORAGE_FRIENDS, friends); }
+          renderDmList();
+          showToast(`${val}님을 친구로 추가했어요`);
+        } else {
+          switchRoom(dmRoomId(currentUser.fullTag, val), val, '1:1 자유 DM', 'home');
+        }
+        closeTag();
+      });
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      bindEvents();
+      const saved = loadData(STORAGE_SESSION, null);
+      if (saved && saved.fullTag) {
+        currentUser = saved;
+        enterMainApp();
+      }
+    });
+  </script>
+</body>
+</html>
